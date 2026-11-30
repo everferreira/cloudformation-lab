@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Template de bucket S3 configurado para hospedagem de site estatico.
+  Demonstra Outputs, DependsOn, e politicas de bucket.
+
+Parameters:
+  BucketName:
+    Description: Nome unico do bucket S3
+    Type: String
+    AllowedPattern: ^[a-z0-9][a-z0-9.-]*[a-z0-9]$
+    ConstraintDescription: Nome deve conter apenas letras, numeros, hifens e pontos
+
+  IndexDocument:
+    Description: Nome do documento index
+    Type: String
+    Default: index.html
+
+  ErrorDocument:
+    Description: Nome do documento de erro
+    Type: String
+    Default: error.html
+
+  DeletionPolicy:
+    Description: Politica de delecao do bucket
+    Type: String
+    Default: Delete
+    AllowedValues:
+      - Delete
+      - Retain
+      - Snapshot
+
+Conditions:
+  IsRetained: !Equals [!Ref DeletionPolicy, Retain]
+
+Resources:
+  WebsiteBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: !If [IsRetained, Retain, Delete]
+    Properties:
+      BucketName: !Ref BucketName
+      WebsiteConfiguration:
+        IndexDocument: !Ref IndexDocument
+        ErrorDocument: !Ref ErrorDocument
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-bucket"
+        - Key: Project
+          Value: CloudFormation Lab
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebsiteBucket
+      PolicyDocument:
+        Statement:
+          - Sid: PublicReadGetObject
+            Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${WebsiteBucket.Arn}/*"
+
+Outputs:
+  BucketName:
+    Description: Nome do bucket S3
+    Value: !Ref WebsiteBucket
+
+  BucketARN:
+    Description: ARN do bucket
+    Value: !GetAtt WebsiteBucket.Arn
+
+  WebsiteURL:
+    Description: URL do site estatico
+    Value: !GetAtt WebsiteBucket.WebsiteURL
+
+  BucketDomain:
+    Description: Dominio regional do bucket
+    Value: !GetAtt WebsiteBucket.RegionalDomainName

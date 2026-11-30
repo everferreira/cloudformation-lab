@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Template basico de instancia EC2 com security group.
+  Demonstra recursos, parametros e funcoes intrinsicas.
+
+Parameters:
+  SSHLocation:
+    Description: IP ou CIDR permitido para SSH
+    Type: String
+    Default: 0.0.0.0/0
+
+  InstanceType:
+    Description: Tipo da instancia EC2
+    Type: String
+    Default: t2.micro
+    AllowedValues:
+      - t2.micro
+      - t2.small
+      - t3.micro
+    ConstraintDescription: Deve ser um tipo de instancia valido
+
+  KeyName:
+    Description: Nome do par de chaves SSH
+    Type: AWS::EC2::KeyPair::KeyName
+
+  Ambiente:
+    Description: Ambiente de deploy
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+
+Mappings:
+  AmbienteMap:
+    dev:
+      InstanceSize: t2.micro
+    staging:
+      InstanceSize: t2.small
+    prod:
+      InstanceSize: t3.micro
+
+  RegionMap:
+    us-east-1:
+      AMI: ami-0c02fb55956c7d316
+    us-east-2:
+      AMI: ami-0b5eea6c6c53c6e82
+    sa-east-1:
+      AMI: ami-08e0987b71fddc43f
+
+Resources:
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group para instancia EC2
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SSHLocation
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-sg"
+        - Key: Ambiente
+          Value: !Ref Ambiente
+
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: InstanceSecurityGroup
+    Properties:
+      InstanceType: !FindInMap [AmbienteMap, !Ref Ambiente, InstanceSize]
+      ImageId: !FindInMap [RegionMap, !Ref "AWS::Region", AMI]
+      KeyName: !Ref KeyName
+      SecurityGroupIds:
+        - !Ref InstanceSecurityGroup
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          yum update -y
+          yum install -y httpd
+          systemctl start httpd
+          systemctl enable httpd
+          echo "<h1>Stack: ${AWS::StackName}</h1>" > /var/www/html/index.html
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-ec2"
+        - Key: Ambiente
+          Value: !Ref Ambiente
+
+  ElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref EC2Instance
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-eip"
+
+Outputs:
+  InstanceID:
+    Description: ID da instancia EC2
+    Value: !Ref EC2Instance
+
+  PublicIP:
+    Description: IP publico da instancia
+    Value: !Ref ElasticIP
+
+  PublicDNS:
+    Description: DNS publico da instancia
+    Value: !GetAtt EC2Instance.PublicDnsName
+
+  SecurityGroupID:
+    Description: ID do security group
+    Value: !Ref InstanceSecurityGroup
